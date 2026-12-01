@@ -7,6 +7,28 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PasswordHasher } from '../common/security/password-hasher';
 import { Not } from 'typeorm';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { ForbiddenException } from '@nestjs/common';
+import {
+	Permission,
+	PermissionLevel,
+	PermissionModule,
+	PermissionScope,
+} from '../access-profile/entities/access-profile.entity';
+import { AuthenticatedUser } from '../auth/types/authenticated-user';
+
+const readPermissions = {
+	[PermissionModule.USERS]: {
+		permission: PermissionLevel.READ,
+		scope: PermissionScope.OWN_CHURCH,
+	},
+} as unknown as Permission;
+
+const fullPermissions = {
+	[PermissionModule.USERS]: {
+		permission: PermissionLevel.FULL,
+		scope: PermissionScope.OWN_CHURCH,
+	},
+} as unknown as Permission;
 
 describe('UsersService', () => {
 	let service: UsersService;
@@ -21,6 +43,7 @@ describe('UsersService', () => {
 
 	let mockAccessProfileService: {
 		findOneOrFail: jest.Mock;
+		findOne: jest.Mock;
 	};
 	let mockPasswordHasher: {
 		hash: jest.Mock;
@@ -37,6 +60,7 @@ describe('UsersService', () => {
 
 		mockAccessProfileService = {
 			findOneOrFail: jest.fn(),
+			findOne: jest.fn(),
 		};
 		mockPasswordHasher = {
 			hash: jest.fn().mockResolvedValue('senha_com_hash'),
@@ -73,7 +97,172 @@ describe('UsersService', () => {
 
 		service = module.get<UsersService>(UsersService);
 	});
+
+	it('deve filtrar usuários pela igreja do usuário no escopo OWN_CHURCH', async () => {
+		const authenticatedUser: AuthenticatedUser = {
+			id: 'uuid-authenticated-user',
+			email: 'user@email.com',
+			accessProfileId: 'uuid-profile',
+			churchId: 'uuid-own-church',
+			tokenType: 'access',
+		};
+		mockAccessProfileService.findOne.mockResolvedValue({
+			permissions: {
+				[PermissionModule.USERS]: {
+					permission: PermissionLevel.READ,
+					scope: PermissionScope.OWN_CHURCH,
+				},
+			},
+		});
+		mockUsersRepository.find.mockResolvedValue([]);
+
+		await service.findAll(authenticatedUser, readPermissions);
+
+		expect(mockUsersRepository.find).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: { church_id: authenticatedUser.churchId },
+			}),
+		);
+	});
+
+	it('deve negar atualização quando o perfil possui somente READ', async () => {
+		const authenticatedUser: AuthenticatedUser = {
+			id: 'uuid-authenticated-user',
+			email: 'user@email.com',
+			accessProfileId: 'uuid-profile',
+			churchId: 'uuid-own-church',
+			tokenType: 'access',
+		};
+		mockUsersRepository.findOne.mockResolvedValue({
+			...userData,
+			church_id: authenticatedUser.churchId,
+		});
+		mockAccessProfileService.findOne.mockResolvedValue({
+			permissions: {
+				[PermissionModule.USERS]: {
+					permission: PermissionLevel.READ,
+					scope: PermissionScope.OWN_CHURCH,
+				},
+			},
+		});
+
+		await expect(
+			service.update(
+				'uuid-teste',
+				{ name: 'Updated' },
+				authenticatedUser,
+				readPermissions,
+			),
+		).rejects.toThrow(ForbiddenException);
+	});
+
+	it('deve negar leitura de usuário vinculado a outra igreja', async () => {
+		const authenticatedUser: AuthenticatedUser = {
+			id: 'uuid-authenticated-user',
+			email: 'user@email.com',
+			accessProfileId: 'uuid-profile',
+			churchId: 'uuid-own-church',
+			tokenType: 'access',
+		};
+		mockUsersRepository.findOne.mockResolvedValue({
+			...userData,
+			church_id: 'uuid-other-church',
+		});
+		mockAccessProfileService.findOne.mockResolvedValue({
+			permissions: {
+				[PermissionModule.USERS]: {
+					permission: PermissionLevel.READ,
+					scope: PermissionScope.OWN_CHURCH,
+				},
+			},
+		});
+
+		await expect(
+			service.findOne('uuid-teste', authenticatedUser, readPermissions),
+		).rejects.toThrow(ForbiddenException);
+	});
 	describe('Criação de usuário', () => {
+		it('deve impedir que um usuário OWN_CHURCH crie usuário em outra igreja', async () => {
+			const authenticatedUser: AuthenticatedUser = {
+				id: 'uuid-authenticated-user',
+				email: 'user@email.com',
+				accessProfileId: 'uuid-profile',
+				churchId: 'uuid-own-church',
+				tokenType: 'access',
+			};
+			mockUsersRepository.findOne.mockResolvedValue({
+				...userData,
+				id: authenticatedUser.id,
+				church_id: authenticatedUser.churchId,
+			});
+			mockAccessProfileService.findOne.mockResolvedValue({
+				permissions: {
+					[PermissionModule.USERS]: {
+						permission: PermissionLevel.FULL,
+						scope: PermissionScope.OWN_CHURCH,
+					},
+				},
+			});
+
+			await expect(
+				service.create(
+					{
+						name: 'New User',
+						email: 'new@email.com',
+						password: 'password123',
+						access_profile_id: 'uuid-target-profile',
+						church_id: 'uuid-other-church',
+					},
+					authenticatedUser,
+					fullPermissions,
+				),
+			).rejects.toThrow(ForbiddenException);
+			expect(mockUsersRepository.save).not.toHaveBeenCalled();
+		});
+
+		it('deve vincular o novo usuário à igreja do criador OWN_CHURCH', async () => {
+			const authenticatedUser: AuthenticatedUser = {
+				id: 'uuid-authenticated-user',
+				email: 'user@email.com',
+				accessProfileId: 'uuid-profile',
+				churchId: 'uuid-own-church',
+				tokenType: 'access',
+			};
+			mockUsersRepository.findOne.mockResolvedValue({
+				...userData,
+				id: authenticatedUser.id,
+				church_id: authenticatedUser.churchId,
+			});
+			mockUsersRepository.exists.mockResolvedValue(false);
+			mockAccessProfileService.findOne.mockResolvedValue({
+				permissions: {
+					[PermissionModule.USERS]: {
+						permission: PermissionLevel.FULL,
+						scope: PermissionScope.OWN_CHURCH,
+					},
+				},
+			});
+			mockAccessProfileService.findOneOrFail.mockResolvedValue({
+				id: 'uuid-target-profile',
+				name: 'LOCAL',
+			});
+
+			await service.create(
+				{
+					name: 'New User',
+					email: 'new@email.com',
+					password: 'password123',
+					access_profile_id: 'uuid-target-profile',
+				},
+				authenticatedUser,
+				fullPermissions,
+			);
+
+			expect(mockUsersRepository.save).toHaveBeenCalledWith(
+				expect.objectContaining({ church_id: authenticatedUser.churchId }),
+			);
+		});
+
 		it('deve ser possível cadastrar um usuário com perfil válido', async () => {
 			const userDataCreated = {
 				name: 'John Doe',
@@ -262,6 +451,7 @@ describe('UsersService', () => {
 		expect(result).toEqual([userWithoutPassword]);
 		expect(result[0]).not.toHaveProperty('password');
 		expect(mockUsersRepository.find).toHaveBeenCalledWith({
+			where: {},
 			select: {
 				id: true,
 				name: true,

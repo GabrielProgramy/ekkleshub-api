@@ -3,12 +3,19 @@ import { AccessProfileService } from './access-profile.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
 	AccessProfile,
+	Permission,
 	PermissionLevel,
+	PermissionModule,
 	PermissionScope,
 } from './entities/access-profile.entity';
 import { CreateAccessProfileDto } from './dto/create-access-profile.dto';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+	ConflictException,
+	ForbiddenException,
+	NotFoundException,
+} from '@nestjs/common';
 import { UpdateAccessProfileDto } from './dto/update-access-profile.dto';
+import { AuthenticatedUser } from '../auth/types/authenticated-user';
 
 describe('AccessProfileService', () => {
 	let service: AccessProfileService;
@@ -21,6 +28,18 @@ describe('AccessProfileService', () => {
 	};
 	let createAccessProfileData: CreateAccessProfileDto;
 	let existingAccessProfileData: AccessProfile;
+	const authenticatedUser: AuthenticatedUser = {
+		id: 'uuid-user',
+		email: 'user@email.com',
+		accessProfileId: 'uuid-profile',
+		tokenType: 'access',
+	};
+	const readPermissions = {
+		[PermissionModule.ACCESS_PROFILES]: {
+			permission: PermissionLevel.READ,
+			scope: PermissionScope.GLOBAL,
+		},
+	} as unknown as Permission;
 
 	beforeEach(async () => {
 		mockAccessProfileRepository = {
@@ -79,6 +98,27 @@ describe('AccessProfileService', () => {
 		}).compile();
 
 		service = module.get<AccessProfileService>(AccessProfileService);
+	});
+
+	it('deve permitir leitura de perfis para uma permissão READ', async () => {
+		mockAccessProfileRepository.find.mockResolvedValue([
+			existingAccessProfileData,
+		]);
+		await expect(
+			service.findAll(authenticatedUser, readPermissions),
+		).resolves.toEqual([
+			existingAccessProfileData,
+		]);
+	});
+
+	it('deve negar criação quando a permissão é somente READ', async () => {
+		await expect(
+			service.create(
+				createAccessProfileData,
+				authenticatedUser,
+				readPermissions,
+			),
+		).rejects.toThrow(ForbiddenException);
 	});
 
 	it('deve permitir a criar um perfil de acesso com nome ainda não existentes e permissões válidas', async () => {
