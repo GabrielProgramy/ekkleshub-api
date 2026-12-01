@@ -4,6 +4,16 @@ import { ChurchService } from './church.service';
 import { CreateChurchDto } from './dto/create-church.dto';
 import { Church, ChurchStatus, ChurchType } from './entities/church.entity';
 import { UpdateChurchDto } from './dto/update-church.dto';
+import {
+	Permission,
+	PermissionLevel,
+	PermissionModule,
+	PermissionScope,
+} from '../access-profile/entities/access-profile.entity';
+import {
+	AuthenticatedRequest,
+	AuthenticatedUser,
+} from '../auth/types/authenticated-user';
 
 describe('ChurchController', () => {
 	let controller: ChurchController;
@@ -14,6 +24,7 @@ describe('ChurchController', () => {
 		update: jest.Mock;
 		close: jest.Mock;
 	};
+	let authenticatedRequest: AuthenticatedRequest;
 
 	beforeEach(async () => {
 		mockChurchService = {
@@ -35,6 +46,23 @@ describe('ChurchController', () => {
 		}).compile();
 
 		controller = module.get<ChurchController>(ChurchController);
+		const authenticatedUser: AuthenticatedUser = {
+			id: 'uuid-user',
+			email: 'user@email.com',
+			accessProfileId: 'uuid-profile',
+			churchId: 'uuid-church',
+			tokenType: 'access',
+		};
+		const permissions = {
+			[PermissionModule.CHURCHES]: {
+				permission: PermissionLevel.FULL,
+				scope: PermissionScope.GLOBAL,
+			},
+		} as unknown as Permission;
+		authenticatedRequest = {
+			user: authenticatedUser,
+			permissions,
+		} as unknown as AuthenticatedRequest;
 	});
 
 	it('deve ser possivel criar uma nova igreja', async () => {
@@ -61,12 +89,16 @@ describe('ChurchController', () => {
 		};
 		mockChurchService.create.mockResolvedValue(newChurch);
 
-		const result = await controller.create(newChurchData);
+		const result = await controller.create(
+			newChurchData,
+			authenticatedRequest,
+		);
 
 		expect(result).toEqual(newChurch);
 		expect(mockChurchService.create).toHaveBeenCalledWith(
 			newChurchData,
-			undefined,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
 		);
 	});
 
@@ -127,10 +159,13 @@ describe('ChurchController', () => {
 
 		mockChurchService.findAll.mockResolvedValue(churches);
 
-		const result = await controller.findAll();
+		const result = await controller.findAll(authenticatedRequest);
 
 		expect(result).toEqual(churches);
-		expect(mockChurchService.findAll).toHaveBeenCalled();
+		expect(mockChurchService.findAll).toHaveBeenCalledWith(
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
+		);
 	});
 
 	it('deve ser possivel retornar uma igreja por seu id', async () => {
@@ -156,12 +191,13 @@ describe('ChurchController', () => {
 
 		mockChurchService.findOneOrFail.mockResolvedValue(church);
 
-		const result = await controller.findOne(churchId);
+		const result = await controller.findOne(churchId, authenticatedRequest);
 
 		expect(result).toEqual(church);
 		expect(mockChurchService.findOneOrFail).toHaveBeenCalledWith(
 			churchId,
-			undefined,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
 		);
 	});
 
@@ -196,22 +232,31 @@ describe('ChurchController', () => {
 
 		mockChurchService.update.mockResolvedValue(churchUpdated);
 
-		const result = await controller.update(churchId, updatedData);
+		const result = await controller.update(
+			churchId,
+			updatedData,
+			authenticatedRequest,
+		);
 
 		expect(result).toEqual(churchUpdated);
 		expect(mockChurchService.update).toHaveBeenCalledWith(
 			churchId,
 			updatedData,
-			undefined,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
 		);
 	});
 
 	it('deve ser possivel fechar uma igreja, alterando seu status', async () => {
 		const churchId = 'uuid-teste-1';
 
-		await controller.close(churchId);
+		await controller.close(churchId, authenticatedRequest);
 
 		expect(mockChurchService.close).toHaveBeenCalledTimes(1);
-		expect(mockChurchService.close).toHaveBeenCalledWith(churchId, undefined);
+		expect(mockChurchService.close).toHaveBeenCalledWith(
+			churchId,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
+		);
 	});
 });

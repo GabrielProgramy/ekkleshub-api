@@ -38,7 +38,11 @@ export class ChurchService {
 			PermissionModule.CHURCHES,
 			PermissionLevel.FULL,
 		);
-		if (permissions?.CHURCHES.scope !== PermissionScope.GLOBAL)
+		if (
+			user &&
+			permissions?.[PermissionModule.CHURCHES]?.scope !==
+				PermissionScope.GLOBAL
+		)
 			throw new ForbiddenException(
 				'Não tem permissão para criação de novas igrejas!',
 			);

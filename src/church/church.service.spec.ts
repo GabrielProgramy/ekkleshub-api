@@ -11,6 +11,7 @@ import {
 import { UpdateChurchDto } from './dto/update-church.dto';
 import { AccessProfileService } from '../access-profile/access-profile.service';
 import {
+	Permission,
 	PermissionLevel,
 	PermissionModule,
 	PermissionScope,
@@ -37,6 +38,18 @@ describe('ChurchService', () => {
 		churchId: 'uuid-own-church',
 		tokenType: 'access',
 	};
+	const readPermissions = {
+		[PermissionModule.CHURCHES]: {
+			permission: PermissionLevel.READ,
+			scope: PermissionScope.OWN_CHURCH,
+		},
+	} as unknown as Permission;
+	const fullGlobalPermissions = {
+		[PermissionModule.CHURCHES]: {
+			permission: PermissionLevel.FULL,
+			scope: PermissionScope.GLOBAL,
+		},
+	} as unknown as Permission;
 
 	beforeEach(async () => {
 		mockChurchRepository = {
@@ -84,17 +97,9 @@ describe('ChurchService', () => {
 	});
 
 	it('deve limitar a listagem à igreja do usuário no escopo OWN_CHURCH', async () => {
-		mockAccessProfileService.findOne.mockResolvedValue({
-			permissions: {
-				[PermissionModule.CHURCHES]: {
-					permission: PermissionLevel.READ,
-					scope: PermissionScope.OWN_CHURCH,
-				},
-			},
-		});
 		mockChurchRepository.find.mockResolvedValue([existingChurchTest]);
 
-		await service.findAll(authenticatedUser);
+		await service.findAll(authenticatedUser, readPermissions);
 
 		expect(mockChurchRepository.find).toHaveBeenCalledWith({
 			where: { id: authenticatedUser.churchId },
@@ -102,26 +107,25 @@ describe('ChurchService', () => {
 	});
 
 	it('deve negar escrita quando o perfil possui somente READ', async () => {
-		mockAccessProfileService.findOne.mockResolvedValue({
-			permissions: {
-				[PermissionModule.CHURCHES]: {
-					permission: PermissionLevel.READ,
-					scope: PermissionScope.OWN_CHURCH,
-				},
-			},
-		});
-
 		await expect(
-			service.close(existingChurchTest.id, authenticatedUser),
+			service.close(
+				existingChurchTest.id,
+				authenticatedUser,
+				readPermissions,
+			),
 		).rejects.toThrow(ForbiddenException);
 	});
 
 	it('deve impedir a criação de uma segunda igreja matriz', async () => {
 		mockChurchRepository.exists.mockResolvedValue(true);
 
-		await expect(service.create(churchTestData)).rejects.toThrow(
-			ConflictException,
-		);
+		await expect(
+			service.create(
+				churchTestData,
+				authenticatedUser,
+				fullGlobalPermissions,
+			),
+		).rejects.toThrow(ConflictException);
 	});
 
 	it('deve permitir a criação de uma congregação sem consultar a existência de uma matriz duplicada', async () => {
@@ -145,7 +149,11 @@ describe('ChurchService', () => {
 			updated_at: new Date(),
 		});
 
-		const result = await service.create(congregationData);
+		const result = await service.create(
+			congregationData,
+			authenticatedUser,
+			fullGlobalPermissions,
+		);
 
 		expect(result.type).toEqual(ChurchType.CONGREGATION);
 		expect(result.status).toEqual(ChurchStatus.ACTIVE);
@@ -164,7 +172,11 @@ describe('ChurchService', () => {
 			updated_at: new Date(),
 		});
 
-		const result = await service.create(churchTestData);
+		const result = await service.create(
+			churchTestData,
+			authenticatedUser,
+			fullGlobalPermissions,
+		);
 
 		expect(result.type).toBe(ChurchType.HEADQUARTERS);
 		expect(result.status).toBe(ChurchStatus.ACTIVE);

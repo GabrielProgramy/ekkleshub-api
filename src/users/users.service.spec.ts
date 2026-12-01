@@ -9,11 +9,26 @@ import { Not } from 'typeorm';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { ForbiddenException } from '@nestjs/common';
 import {
+	Permission,
 	PermissionLevel,
 	PermissionModule,
 	PermissionScope,
 } from '../access-profile/entities/access-profile.entity';
 import { AuthenticatedUser } from '../auth/types/authenticated-user';
+
+const readPermissions = {
+	[PermissionModule.USERS]: {
+		permission: PermissionLevel.READ,
+		scope: PermissionScope.OWN_CHURCH,
+	},
+} as unknown as Permission;
+
+const fullPermissions = {
+	[PermissionModule.USERS]: {
+		permission: PermissionLevel.FULL,
+		scope: PermissionScope.OWN_CHURCH,
+	},
+} as unknown as Permission;
 
 describe('UsersService', () => {
 	let service: UsersService;
@@ -101,7 +116,7 @@ describe('UsersService', () => {
 		});
 		mockUsersRepository.find.mockResolvedValue([]);
 
-		await service.findAll(authenticatedUser);
+		await service.findAll(authenticatedUser, readPermissions);
 
 		expect(mockUsersRepository.find).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -132,7 +147,12 @@ describe('UsersService', () => {
 		});
 
 		await expect(
-			service.update('uuid-teste', { name: 'Updated' }, authenticatedUser),
+			service.update(
+				'uuid-teste',
+				{ name: 'Updated' },
+				authenticatedUser,
+				readPermissions,
+			),
 		).rejects.toThrow(ForbiddenException);
 	});
 
@@ -158,7 +178,7 @@ describe('UsersService', () => {
 		});
 
 		await expect(
-			service.findOne('uuid-teste', authenticatedUser),
+			service.findOne('uuid-teste', authenticatedUser, readPermissions),
 		).rejects.toThrow(ForbiddenException);
 	});
 	describe('Criação de usuário', () => {
@@ -194,6 +214,7 @@ describe('UsersService', () => {
 						church_id: 'uuid-other-church',
 					},
 					authenticatedUser,
+					fullPermissions,
 				),
 			).rejects.toThrow(ForbiddenException);
 			expect(mockUsersRepository.save).not.toHaveBeenCalled();
@@ -234,6 +255,7 @@ describe('UsersService', () => {
 					access_profile_id: 'uuid-target-profile',
 				},
 				authenticatedUser,
+				fullPermissions,
 			);
 
 			expect(mockUsersRepository.save).toHaveBeenCalledWith(

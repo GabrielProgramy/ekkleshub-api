@@ -4,10 +4,15 @@ import { AccessProfileService } from './access-profile.service';
 import { CreateAccessProfileDto } from './dto/create-access-profile.dto';
 import {
 	AccessProfile,
+	Permission,
 	PermissionLevel,
 	PermissionScope,
 } from './entities/access-profile.entity';
 import { UpdateAccessProfileDto } from './dto/update-access-profile.dto';
+import {
+	AuthenticatedRequest,
+	AuthenticatedUser,
+} from '../auth/types/authenticated-user';
 
 describe('AccessProfileController', () => {
 	let controller: AccessProfileController;
@@ -18,6 +23,7 @@ describe('AccessProfileController', () => {
 		update: jest.Mock;
 		deleteOne: jest.Mock;
 	};
+	let authenticatedRequest: AuthenticatedRequest;
 
 	beforeEach(async () => {
 		mockAccessProfileService = {
@@ -39,6 +45,23 @@ describe('AccessProfileController', () => {
 		}).compile();
 
 		controller = module.get<AccessProfileController>(AccessProfileController);
+		const authenticatedUser: AuthenticatedUser = {
+			id: 'uuid-user',
+			email: 'user@email.com',
+			accessProfileId: 'uuid-profile',
+			churchId: 'uuid-church',
+			tokenType: 'access',
+		};
+		const permissions = {
+			ACCESS_PROFILES: {
+				permission: PermissionLevel.FULL,
+				scope: PermissionScope.GLOBAL,
+			},
+		} as unknown as Permission;
+		authenticatedRequest = {
+			user: authenticatedUser,
+			permissions,
+		} as unknown as AuthenticatedRequest;
 	});
 
 	it('deve ser possível criar um novo perfil de acesso', async () => {
@@ -81,12 +104,16 @@ describe('AccessProfileController', () => {
 
 		mockAccessProfileService.create.mockResolvedValue(newAccessProfile);
 
-		const result = await controller.create(newAccessProfileData);
+		const result = await controller.create(
+			newAccessProfileData,
+			authenticatedRequest,
+		);
 
 		expect(result).toEqual(newAccessProfile);
 		expect(mockAccessProfileService.create).toHaveBeenCalledWith(
 			newAccessProfileData,
-			undefined,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
 		);
 	});
 
@@ -160,10 +187,13 @@ describe('AccessProfileController', () => {
 
 		mockAccessProfileService.findAll.mockResolvedValue(accessProfilesList);
 
-		const result = await controller.findAll();
+		const result = await controller.findAll(authenticatedRequest);
 
 		expect(result).toEqual(accessProfilesList);
-		expect(mockAccessProfileService.findAll).toHaveBeenCalled();
+		expect(mockAccessProfileService.findAll).toHaveBeenCalledWith(
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
+		);
 	});
 
 	it('deve ser possível retornar um perfil de acesso pelo seu id', async () => {
@@ -204,12 +234,16 @@ describe('AccessProfileController', () => {
 
 		mockAccessProfileService.findOneOrFail.mockResolvedValue(accessProfile);
 
-		const result = await controller.findOne(accessProfileId);
+		const result = await controller.findOne(
+			accessProfileId,
+			authenticatedRequest,
+		);
 
 		expect(result).toEqual(accessProfile);
 		expect(mockAccessProfileService.findOneOrFail).toHaveBeenCalledWith(
 			accessProfileId,
-			undefined,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
 		);
 	});
 
@@ -265,24 +299,30 @@ describe('AccessProfileController', () => {
 
 		mockAccessProfileService.update.mockResolvedValue(accessProfileUpdated);
 
-		const result = await controller.update(accessProfileId, updateData);
+		const result = await controller.update(
+			accessProfileId,
+			updateData,
+			authenticatedRequest,
+		);
 
 		expect(result).toEqual(accessProfileUpdated);
 		expect(mockAccessProfileService.update).toHaveBeenCalledWith(
 			accessProfileId,
 			updateData,
-			undefined,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
 		);
 	});
 
 	it('deve ser possivel excluir um perfil de acesso', async () => {
 		const accessProfileId = 'uuid-teste';
 
-		await controller.deleteOne(accessProfileId);
+		await controller.deleteOne(accessProfileId, authenticatedRequest);
 
 		expect(mockAccessProfileService.deleteOne).toHaveBeenCalledWith(
 			accessProfileId,
-			undefined,
+			authenticatedRequest.user,
+			authenticatedRequest.permissions,
 		);
 	});
 });

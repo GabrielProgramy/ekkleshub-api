@@ -3,7 +3,9 @@ import { AccessProfileService } from './access-profile.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
 	AccessProfile,
+	Permission,
 	PermissionLevel,
+	PermissionModule,
 	PermissionScope,
 } from './entities/access-profile.entity';
 import { CreateAccessProfileDto } from './dto/create-access-profile.dto';
@@ -32,6 +34,12 @@ describe('AccessProfileService', () => {
 		accessProfileId: 'uuid-profile',
 		tokenType: 'access',
 	};
+	const readPermissions = {
+		[PermissionModule.ACCESS_PROFILES]: {
+			permission: PermissionLevel.READ,
+			scope: PermissionScope.GLOBAL,
+		},
+	} as unknown as Permission;
 
 	beforeEach(async () => {
 		mockAccessProfileRepository = {
@@ -96,32 +104,20 @@ describe('AccessProfileService', () => {
 		mockAccessProfileRepository.find.mockResolvedValue([
 			existingAccessProfileData,
 		]);
-		mockAccessProfileRepository.findOne.mockResolvedValue({
-			permissions: {
-				ACCESS_PROFILES: {
-					permission: PermissionLevel.READ,
-					scope: PermissionScope.GLOBAL,
-				},
-			},
-		});
-
-		await expect(service.findAll(authenticatedUser)).resolves.toEqual([
+		await expect(
+			service.findAll(authenticatedUser, readPermissions),
+		).resolves.toEqual([
 			existingAccessProfileData,
 		]);
 	});
 
 	it('deve negar criação quando a permissão é somente READ', async () => {
-		mockAccessProfileRepository.findOne.mockResolvedValue({
-			permissions: {
-				ACCESS_PROFILES: {
-					permission: PermissionLevel.READ,
-					scope: PermissionScope.GLOBAL,
-				},
-			},
-		});
-
 		await expect(
-			service.create(createAccessProfileData, authenticatedUser),
+			service.create(
+				createAccessProfileData,
+				authenticatedUser,
+				readPermissions,
+			),
 		).rejects.toThrow(ForbiddenException);
 	});
 
