@@ -1,5 +1,6 @@
 import {
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from '@nestjs/common';
@@ -37,6 +38,11 @@ export class ChurchService {
 			PermissionModule.CHURCHES,
 			PermissionLevel.FULL,
 		);
+		if (permissions?.CHURCHES.scope !== PermissionScope.GLOBAL)
+			throw new ForbiddenException(
+				'Não tem permissão para criação de novas igrejas!',
+			);
+
 		if (createChurchDto.type === ChurchType.HEADQUARTERS) {
 			const alreadyExistsChurchofTypeHQ = await this.churchRepository.exists({
 				where: {
@@ -66,10 +72,8 @@ export class ChurchService {
 			PermissionModule.CHURCHES,
 			PermissionLevel.READ,
 		);
-		const permission =
-			user &&
-			(await this.accessProfileService.findOne(user.accessProfileId))
-				?.permissions?.[PermissionModule.CHURCHES];
+		const permission = user && permissions?.[PermissionModule.CHURCHES];
+
 		const churches = await this.churchRepository.find(
 			permission?.scope === PermissionScope.OWN_CHURCH && user?.churchId
 				? { where: { id: user.churchId } }
